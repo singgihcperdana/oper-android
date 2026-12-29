@@ -5,9 +5,15 @@ on:
     branches: [ main, master ]
     tags: [ '[0-9]*' ]
   workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag (leave empty to use versionName from app/build.gradle)'
+        required: false
+        default: ''
 
 jobs:
   build-release:
+    if: "!contains(github.event.head_commit.message, 'chore: bump version')"
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -15,6 +21,29 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Resolve version tag
+        id: version
+        run: |
+          GRADLE_VERSION=$(grep -oE 'versionName[[:space:]]+"[^"]+"' app/build.gradle | head -1 | sed -E 's/.*"([^"]+)".*/\1/')
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ -n "${{ inputs.tag }}" ]; then
+            TAG="${{ inputs.tag }}"
+          elif [[ "${{ github.ref }}" == refs/tags/* ]]; then
+            TAG="${GITHUB_REF_NAME}"
+          else
+            TAG="$GRADLE_VERSION"
+          fi
+
+          if git ls-remote --exit-code --tags origin "refs/tags/$TAG" >/dev/null 2>&1; then
+            EXISTS="true"
+          else
+            EXISTS="false"
+          fi
+
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "exists=$EXISTS" >> "$GITHUB_OUTPUT"
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
@@ -80,8 +109,73 @@ jobs:
           name: oper-release-apk
           path: app/build/outputs/apk/release/oper-release.apk
 
-      - name: Create GitHub Release (on tag push)
-        if: startsWith(github.ref, 'refs/tags/')
+      - name: Create GitHub Release
+        if: startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch' || steps.version.outputs.exists == 'false'
         uses: softprops/action-gh-release@v2
         with:
+          tag_name: ${{ steps.version.outputs.tag }}
+          name: Oper ${{ steps.version.outputs.tag }}
           files: app/build/outputs/apk/release/oper-release.apk
+
+  bump-version:
+    needs: build-release
+    if: success() && !startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Bump version (0.1.0 -> 0.1.1 -> 0.1.2)
+        id: bump
+        run: |
+          CURRENT_CODE=$(grep -oE 'versionCode[[:space:]]+[0-9]+' app/build.gradle | head -1 | grep -oE '[0-9]+')
+          CURRENT_NAME=$(grep -oE 'versionName[[:space:]]+"[^"]+"' app/build.gradle | head -1 | sed -E 's/.*"([^"]+)".*/\1/')
+
+          IFS='.' read -r MAJOR MINOR PATCH <<< "${CURRENT_NAME%%-*}"
+          MAJOR=${MAJOR:-0}
+          MINOR=${MINOR:-1}
+          PATCH=${PATCH:-0}
+
+          NEW_CODE=$((CURRENT_CODE + 1))
+          NEW_NAME="${MAJOR}.${MINOR}.$((PATCH + 1))"
+
+          sed -i -E "s/(versionCode[[:space:]]+)[0-9]+/\1${NEW_CODE}/" app/build.gradle
+          sed -i -E "s/(versionName[[:space:]]+)\"[^\"]+\"/\1\"${NEW_NAME}\"/" app/build.gradle
+
+          echo "old_version=${CURRENT_NAME}" >> "$GITHUB_OUTPUT"
+          echo "new_version=${NEW_NAME}" >> "$GITHUB_OUTPUT"
+          echo "new_code=${NEW_CODE}" >> "$GITHUB_OUTPUT"
+          echo "branch=chore/bump-${NEW_NAME}" >> "$GITHUB_OUTPUT"
+
+      - name: Create PR and auto-merge
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          BASE_BRANCH="${{ github.ref_name }}"
+          BRANCH="${{ steps.bump.outputs.branch }}"
+          NEW_VER="${{ steps.bump.outputs.new_version }}"
+          NEW_CODE="${{ steps.bump.outputs.new_code }}"
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          git checkout -b "$BRANCH"
+          git add app/build.gradle
+          git commit -m "chore: bump version to ${NEW_VER} (${NEW_CODE}) [skip ci]"
+          git push -u origin "$BRANCH"
+
+          PR_URL=$(gh pr create \
+            --base "$BASE_BRANCH" \
+            --head "$BRANCH" \
+            --title "chore: bump version to ${NEW_VER} [skip ci]" \
+            --body "Automated version bump from \`${{ steps.bump.outputs.old_version }}\` to \`${NEW_VER}\` (versionCode \`${NEW_CODE}\`).")
+
+          if ! gh pr merge "$PR_URL" --auto --squash --delete-branch --subject "chore: bump version to ${NEW_VER} [skip ci]"; then
+            gh pr merge "$PR_URL" --squash --delete-branch --subject "chore: bump version to ${NEW_VER} [skip ci]"
+          fi
