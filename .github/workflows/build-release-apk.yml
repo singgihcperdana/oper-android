@@ -168,7 +168,7 @@ jobs:
           git checkout -b "$BRANCH"
           git add app/build.gradle
           git commit -m "chore: bump version to ${NEW_VER} (${NEW_CODE}) [skip ci]"
-          git push -u origin "$BRANCH"
+          git push -f -u origin "$BRANCH"
 
           PR_URL=$(gh pr create \
             --base "$BASE_BRANCH" \
