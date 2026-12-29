@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="canvas">#F2F5EF</color>
+    <color name="ink">#18271F</color>
+    <color name="muted">#506158</color>
+    <color name="line">#DCE5DB</color>
+    <color name="soft">#EDF3EB</color>
+    <color name="lime">#D9F99A</color>
+    <color name="forest">#23533B</color>
+    <color name="white">#FFFFFF</color>
+    <color name="active_bg">#E4F4D8</color>
+    <color name="active_text">#285638</color>
+    <color name="active_dot">#3A8052</color>
+    <color name="stopped_bg">#E9EEEA</color>
+    <color name="idle_bar">#EAF0E7</color>
+    <color name="qr_box">#F5F8F3</color>
+    <color name="sent_bg">#EEF0FA</color>
+    <color name="sent_text">#404E83</color>
+</resources>

@@ -1,0 +1,541 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Oper — LAN File Transfer</title>
+    <style>
+        :root {
+            --canvas: #f2f5ef;
+            --ink: #18271f;
+            --muted: #506158;
+            --line: #dce5db;
+            --soft: #edf3eb;
+            --lime: #d9f99a;
+            --forest: #23533b;
+            --white: #ffffff;
+        }
+        * { box-sizing: border-box; }
+        body {
+            margin: 0;
+            min-height: 100vh;
+            background: radial-gradient(ellipse at top, #e7eee1 0%, transparent 65%), var(--canvas);
+            color: var(--ink);
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+            -webkit-font-smoothing: antialiased;
+            padding: 16px 16px 32px;
+        }
+        .container {
+            max-width: 508px;
+            margin: 0 auto;
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+        }
+        .card {
+            background: var(--white);
+            border: 1px solid var(--line);
+            border-radius: 22px;
+            padding: 16px;
+            box-shadow: 0 2px 3px rgba(32, 53, 37, 0.03);
+        }
+        .header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 12px;
+        }
+        .brand {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            min-width: 0;
+        }
+        .logo-box {
+            width: 46px;
+            height: 46px;
+            border-radius: 14px;
+            background: var(--lime);
+            color: var(--forest);
+            display: grid;
+            place-items: center;
+            flex-shrink: 0;
+        }
+        .brand-label {
+            margin: 0 0 2px;
+            font-size: 12px;
+            font-weight: 700;
+            letter-spacing: 0.09em;
+            text-transform: uppercase;
+            color: var(--forest);
+        }
+        .brand-title {
+            margin: 0;
+            font-size: 20px;
+            font-weight: 800;
+            line-height: 1.2;
+            letter-spacing: -0.02em;
+        }
+        .pill {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            padding: 6px 11px;
+            border-radius: 999px;
+            font-size: 12px;
+            font-weight: 700;
+            background: #e4f4d8;
+            color: #285638;
+            flex-shrink: 0;
+        }
+        .pill-dot {
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            background: #3a8052;
+        }
+        .card-head {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 10px;
+            flex-wrap: wrap;
+        }
+        .card-head-left {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            min-width: 0;
+        }
+        .tile {
+            width: 40px;
+            height: 40px;
+            border-radius: 12px;
+            background: var(--soft);
+            color: var(--forest);
+            display: grid;
+            place-items: center;
+            flex-shrink: 0;
+        }
+        .card-title {
+            margin: 0;
+            font-size: 16px;
+            font-weight: 800;
+        }
+        .card-sub {
+            margin: 2px 0 0;
+            font-size: 13px;
+            color: var(--muted);
+        }
+        .drop-zone {
+            margin-top: 14px;
+            border: 1.5px dashed #98b19b;
+            border-radius: 16px;
+            background: #f5f8f3;
+            padding: 24px 14px;
+            text-align: center;
+            cursor: pointer;
+            transition: background-color 0.2s, border-color 0.2s;
+        }
+        .drop-zone.drag-over {
+            border-color: var(--forest);
+            background: #edf8d8;
+        }
+        .drop-title {
+            margin: 10px 0 0;
+            font-size: 16px;
+            font-weight: 800;
+        }
+        .drop-sub {
+            margin: 4px 0 0;
+            font-size: 13px;
+            color: var(--muted);
+        }
+        .btn-primary, .btn-secondary {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 6px;
+            min-height: 44px;
+            padding: 0 16px;
+            border-radius: 12px;
+            font-size: 14px;
+            font-weight: 700;
+            cursor: pointer;
+            text-decoration: none;
+            border: none;
+        }
+        .btn-primary {
+            background: var(--forest);
+            color: var(--white);
+            margin-top: 12px;
+        }
+        .btn-primary:hover { background: #193f2c; }
+        .btn-primary:disabled { opacity: 0.6; cursor: not-allowed; }
+        .btn-secondary {
+            background: var(--white);
+            color: var(--forest);
+            border: 1px solid var(--line);
+            padding: 0 12px;
+        }
+        .btn-secondary:hover { background: var(--soft); }
+        .alert {
+            border-radius: 16px;
+            padding: 12px 14px;
+            font-size: 13px;
+            font-weight: 600;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 10px;
+        }
+        .alert-success { background: #e4f4d8; color: #285638; border: 1px solid #c3e2af; }
+        .alert-error { background: #fde8e8; color: #8c1d18; border: 1px solid #f5c2c0; }
+        .alert-close {
+            background: none;
+            border: none;
+            font-size: 16px;
+            font-weight: 700;
+            color: inherit;
+            cursor: pointer;
+        }
+        .list {
+            list-style: none;
+            margin: 10px 0 0;
+            padding: 0;
+        }
+        .list-item {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 10px;
+            padding: 10px 0;
+            border-top: 1px solid var(--line);
+            flex-wrap: wrap;
+        }
+        .list-item:first-child { border-top: none; }
+        .item-main {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            min-width: 0;
+            flex: 1;
+        }
+        .item-text { min-width: 0; flex: 1; }
+        .item-name {
+            margin: 0;
+            font-size: 14px;
+            font-weight: 700;
+            word-break: break-word;
+        }
+        .item-meta {
+            margin: 3px 0 0;
+            font-size: 12px;
+            color: var(--muted);
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            flex-wrap: wrap;
+        }
+        .badge {
+            display: inline-block;
+            padding: 2px 8px;
+            border-radius: 999px;
+            font-size: 11px;
+            font-weight: 700;
+            background: var(--soft);
+            color: var(--forest);
+        }
+        .progress-track {
+            margin-top: 8px;
+            height: 6px;
+            width: 100%;
+            border-radius: 999px;
+            background: #e8eee6;
+            overflow: hidden;
+        }
+        .progress-fill {
+            height: 100%;
+            width: 0%;
+            border-radius: 999px;
+            background: #4f8a5c;
+            transition: width 0.2s linear;
+        }
+        .empty {
+            margin: 14px 0 4px;
+            font-size: 13px;
+            color: var(--muted);
+            text-align: center;
+        }
+        .hidden { display: none; }
+    </style>
+</head>
+<body>
+<main class="container">
+    <header class="card header">
+        <div class="brand">
+            <span class="logo-box">
+                <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M3.5 11.5a8.5 8.5 0 0 1 15-5.7" />
+                    <path d="M15.5 4.2 19.2 6l-1.8 3.5" />
+                    <path d="M20.5 12.5a8.5 8.5 0 0 1-15 5.7" />
+                    <path d="M8.5 19.8 4.8 18l1.8-3.5" />
+                    <circle cx="12" cy="12" r="2.6" fill="currentColor" stroke="none" />
+                </svg>
+            </span>
+            <div>
+                <p class="brand-label">Oper</p>
+                <h1 class="brand-title">LAN File Transfer</h1>
+            </div>
+        </div>
+        <span class="pill"><span class="pill-dot"></span>Active</span>
+    </header>
+
+    <div id="alertBox" class="hidden"></div>
+
+    <section class="card" aria-label="Upload files">
+        <div class="card-head">
+            <div class="card-head-left">
+                <span class="tile">
+                    <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M12 15V3m-4 4 4-4 4 4M5 16v4h14v-4" />
+                    </svg>
+                </span>
+                <div>
+                    <h2 class="card-title">Upload files</h2>
+                    <p class="card-sub">Send files to Download/Oper on the host.</p>
+                </div>
+            </div>
+        </div>
+
+        <div id="dropZone" class="drop-zone">
+            <div style="display:flex;justify-content:center;">
+                <span class="tile">
+                    <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M12 15V3m-4 4 4-4 4 4M5 16v4h14v-4" />
+                    </svg>
+                </span>
+            </div>
+            <p class="drop-title">Drop files here</p>
+            <p class="drop-sub">or choose multiple files from this device.</p>
+            <input type="file" id="fileInput" class="hidden" multiple>
+            <button type="button" id="chooseBtn" class="btn-primary">Choose files</button>
+        </div>
+
+        <ul id="uploadList" class="list"></ul>
+    </section>
+
+    <section class="card" aria-label="Available files">
+        <div class="card-head">
+            <div class="card-head-left">
+                <span class="tile">
+                    <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1Z" />
+                    </svg>
+                </span>
+                <div>
+                    <h2 class="card-title">Available files</h2>
+                    <p id="fileCountSub" class="card-sub">0 files from the host</p>
+                </div>
+            </div>
+            <button type="button" id="refreshBtn" class="btn-secondary">Refresh</button>
+        </div>
+
+        <ul id="fileList" class="list"></ul>
+        <p id="emptyText" class="empty">The host hasn't shared any files yet.</p>
+    </section>
+</main>
+
+<script>
+    const dropZone = document.getElementById('dropZone');
+    const fileInput = document.getElementById('fileInput');
+    const chooseBtn = document.getElementById('chooseBtn');
+    const uploadList = document.getElementById('uploadList');
+    const fileList = document.getElementById('fileList');
+    const fileCountSub = document.getElementById('fileCountSub');
+    const emptyText = document.getElementById('emptyText');
+    const refreshBtn = document.getElementById('refreshBtn');
+    const alertBox = document.getElementById('alertBox');
+
+    let isUploading = false;
+
+    function showAlert(type, text) {
+        alertBox.className = `alert ${type === 'error' ? 'alert-error' : 'alert-success'}`;
+        alertBox.innerHTML = '';
+        const span = document.createElement('span');
+        span.textContent = text;
+        const close = document.createElement('button');
+        close.type = 'button';
+        close.className = 'alert-close';
+        close.textContent = '×';
+        close.onclick = () => { alertBox.className = 'hidden'; };
+        alertBox.appendChild(span);
+        alertBox.appendChild(close);
+    }
+
+    function formatSize(bytes) {
+        if (bytes < 1024) return bytes + ' B';
+        const kb = bytes / 1024;
+        if (kb < 1024) return kb.toFixed(1) + ' KB';
+        const mb = kb / 1024;
+        if (mb < 1024) return mb.toFixed(2) + ' MB';
+        return (mb / 1024).toFixed(2) + ' GB';
+    }
+
+    function formatSpeed(bps) {
+        if (!isFinite(bps) || bps <= 0) return '0 KB/s';
+        const kb = bps / 1024;
+        if (kb < 1024) return kb.toFixed(1) + ' KB/s';
+        return (kb / 1024).toFixed(2) + ' MB/s';
+    }
+
+    function createUploadRow(file) {
+        const li = document.createElement('li');
+        li.className = 'list-item';
+        li.innerHTML = `
+            <div style="width:100%;">
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+                    <p class="item-name"></p>
+                    <span class="badge">0%</span>
+                </div>
+                <p class="item-meta"></p>
+                <div class="progress-track"><div class="progress-fill"></div></div>
+            </div>
+        `;
+        li.querySelector('.item-name').textContent = file.name;
+        li.querySelector('.item-meta').textContent = `Sending · ${formatSize(file.size)}`;
+        uploadList.prepend(li);
+        return {
+            badge: li.querySelector('.badge'),
+            meta: li.querySelector('.item-meta'),
+            fill: li.querySelector('.progress-fill'),
+            track: li.querySelector('.progress-track')
+        };
+    }
+
+    function uploadOne(file) {
+        return new Promise((resolve, reject) => {
+            const ui = createUploadRow(file);
+            const xhr = new XMLHttpRequest();
+            const start = Date.now();
+
+            xhr.open('POST', '/api/upload', true);
+            xhr.setRequestHeader('X-Filename', encodeURIComponent(file.name));
+            xhr.setRequestHeader('Content-Type', 'application/octet-stream');
+
+            xhr.upload.onprogress = (e) => {
+                if (!e.lengthComputable) return;
+                const pct = Math.round((e.loaded / e.total) * 100);
+                const elapsed = Math.max((Date.now() - start) / 1000, 0.1);
+                ui.badge.textContent = pct + '%';
+                ui.fill.style.width = pct + '%';
+                ui.meta.textContent = `Sending · ${formatSize(file.size)} · ${formatSpeed(e.loaded / elapsed)}`;
+            };
+
+            xhr.onload = () => {
+                if (xhr.status >= 200 && xhr.status < 300) {
+                    ui.badge.textContent = 'Done';
+                    ui.fill.style.width = '100%';
+                    ui.track.classList.add('hidden');
+                    ui.meta.textContent = `Sent · ${formatSize(file.size)}`;
+                    resolve();
+                } else {
+                    ui.badge.textContent = 'Failed';
+                    reject(new Error(`Upload failed (${xhr.status}) for ${file.name}`));
+                }
+            };
+
+            xhr.onerror = () => {
+                ui.badge.textContent = 'Failed';
+                reject(new Error(`Connection lost while uploading ${file.name}`));
+            };
+
+            xhr.send(file);
+        });
+    }
+
+    async function handleFiles(files) {
+        if (!files || !files.length || isUploading) return;
+        isUploading = true;
+        chooseBtn.disabled = true;
+        try {
+            for (const f of Array.from(files)) {
+                await uploadOne(f);
+            }
+            showAlert('success', `Uploaded ${files.length} file(s) to Download/Oper.`);
+        } catch (err) {
+            showAlert('error', err.message || 'Upload failed.');
+        } finally {
+            isUploading = false;
+            chooseBtn.disabled = false;
+            fileInput.value = '';
+        }
+    }
+
+    async function loadFiles() {
+        try {
+            const res = await fetch('/api/files', { cache: 'no-store' });
+            if (!res.ok) throw new Error('Failed to load shared files');
+            const items = await res.json();
+            fileCountSub.textContent = `${items.length} ${items.length === 1 ? 'file' : 'files'} from the host`;
+            fileList.innerHTML = '';
+            emptyText.classList.toggle('hidden', items.length > 0);
+
+            for (const item of items) {
+                const li = document.createElement('li');
+                li.className = 'list-item';
+
+                const main = document.createElement('div');
+                main.className = 'item-main';
+                main.innerHTML = `
+                    <span class="tile">
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <path d="M6 3h8l4 4v14H6zm8 0v5h4M9 13h6m-6 4h6" />
+                        </svg>
+                    </span>
+                    <div class="item-text">
+                        <p class="item-name"></p>
+                        <p class="item-meta"></p>
+                    </div>
+                `;
+                main.querySelector('.item-name').textContent = item.name;
+                const meta = main.querySelector('.item-meta');
+                meta.textContent = item.added + ' ';
+                const badge = document.createElement('span');
+                badge.className = 'badge';
+                badge.textContent = item.size;
+                meta.appendChild(badge);
+
+                const dl = document.createElement('a');
+                dl.className = 'btn-secondary';
+                dl.href = `/api/download?id=${encodeURIComponent(item.id)}`;
+                dl.textContent = 'Download';
+
+                li.appendChild(main);
+                li.appendChild(dl);
+                fileList.appendChild(li);
+            }
+        } catch (err) {
+            showAlert('error', err.message || 'Host unreachable');
+        }
+    }
+
+    chooseBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        fileInput.click();
+    });
+    dropZone.addEventListener('click', () => { if (!isUploading) fileInput.click(); });
+    fileInput.addEventListener('change', (e) => handleFiles(e.target.files));
+    dropZone.addEventListener('dragover', (e) => { e.preventDefault(); dropZone.classList.add('drag-over'); });
+    dropZone.addEventListener('dragleave', () => dropZone.classList.remove('drag-over'));
+    dropZone.addEventListener('drop', (e) => {
+        e.preventDefault();
+        dropZone.classList.remove('drag-over');
+        handleFiles(e.dataTransfer.files);
+    });
+    refreshBtn.addEventListener('click', loadFiles);
+
+    loadFiles();
+</script>
+</body>
+</html>

@@ -1,0 +1,18 @@
+build/
+.gradle/
+
+# Local SDK path
+local.properties
+
+# Android Studio / IntelliJ
+.idea/
+*.iml
+.cxx/
+.externalNativeBuild/
+
+# File hasil build & keystore (keamanan)
+*.apk
+*.aab
+*.ap_
+*.jks
+*.keystore
