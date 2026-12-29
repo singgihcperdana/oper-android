@@ -1,4 +1,4 @@
-# Oper — LAN File Transfer (Android)
+# Oper - LAN File Transfer (Android)
 
 An offline-first **Android Host** application for **Oper — LAN File Transfer**, built with Pure Java Native Android (no WebView or Flutter) and a custom `ServerSocket` HTTP/1.1 server.
 
