@@ -1,10 +1,10 @@
 # Oper - LAN File Transfer (Android)
 
-An offline-first **Android Host** application for **Oper — LAN File Transfer**, built with Pure Java Native Android (no WebView or Flutter) and a custom `ServerSocket` HTTP/1.1 server.
+An offline-first **Android Host** application for **Oper - LAN File Transfer**, built with Pure Java Native Android (no WebView or Flutter) and a custom `ServerSocket` HTTP/1.1 server.
 
 ## Features
 - **Auto-Start on Launch:** Automatically starts the local HTTP server when the app opens, backed by a **Foreground Service** (`OperForegroundService`) and `WifiLock` with a persistent notification (**Open** / **Stop** actions).
-- **Scannable QR Code & Local URL:** Built-in pure Java QR code generator ([QrCodeGenerator.java](app/src/main/java/com/oper/lantransfer/QrCodeGenerator.java)) with a **Copy URL** button—guests only need any mobile or desktop browser on the same Wi-Fi/Hotspot.
+- **Scannable QR Code & Local URL:** Built-in pure Java QR code generator ([QrCodeGenerator.java](app/src/main/java/com/oper/lantransfer/QrCodeGenerator.java)) with a **Copy URL** button; guests only need any mobile or desktop browser on the same Wi-Fi/Hotspot.
 - **2-Way Offline File Transfer** ([OperHttpServer.java](app/src/main/java/com/oper/lantransfer/OperHttpServer.java)):
   - **Receive (Guest → Host):** Files uploaded from guest browsers are streamed in 64 KB chunks directly into **`Download/Oper`** (via `MediaStore.Downloads` on Android 10+ and `Environment.DIRECTORY_DOWNLOADS` on Android 8–9).
   - **Send (Host → Guest):** Guests can only view and download files you explicitly pick via the collapsible **Shared files → + Pick files to share** panel.
