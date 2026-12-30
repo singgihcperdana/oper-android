@@ -63,7 +63,7 @@ jobs:
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           UNSIGNED_APK="app/build/outputs/apk/release/app-release-unsigned.apk"
-          SIGNED_APK="app/build/outputs/apk/release/oper-release.apk"
+          SIGNED_APK="app/build/outputs/apk/release/oper-${{ steps.version.outputs.tag }}.apk"
           APKSIGNER="$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -n 1)"
 
           if [ -n "$KEYSTORE_BASE64" ]; then
@@ -102,8 +102,8 @@ jobs:
       - name: Upload Release APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: oper-release-apk
-          path: app/build/outputs/apk/release/oper-release.apk
+          name: oper-${{ steps.version.outputs.tag }}-apk
+          path: app/build/outputs/apk/release/oper-${{ steps.version.outputs.tag }}.apk
 
       - name: Create GitHub Release
         if: startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch' || steps.version.outputs.exists == 'false'
@@ -111,7 +111,7 @@ jobs:
         with:
           tag_name: ${{ steps.version.outputs.tag }}
           name: Oper ${{ steps.version.outputs.tag }}
-          files: app/build/outputs/apk/release/oper-release.apk
+          files: app/build/outputs/apk/release/oper-${{ steps.version.outputs.tag }}.apk
 
   bump-version:
     needs: build-release
