@@ -49,8 +49,6 @@ public final class MainActivity extends AppCompatActivity implements TransferSta
     private static final String UNKNOWN_SIZE = "Unknown size";
     private static final String TOAST_SAVED_DIR = "Files saved in Download/Oper";
 
-    private static final String STATUS_ACTIVE = "● Active";
-    private static final String STATUS_STOPPED = "○ Stopped";
     private static final String SUBTITLE_SCAN_QR = "Scan the QR code to join";
     private static final String SUBTITLE_PAUSED = "Sharing paused. Resume or reopen app to share";
     private static final String PIN_PREFIX = "PIN: ";
@@ -82,8 +80,10 @@ public final class MainActivity extends AppCompatActivity implements TransferSta
     private static final String PREFIX_TO = "To ";
     private static final String PREFIX_SAVED_TO = "Saved to ";
     private static final String SPEED_FMT = " · %.2f MB/s";
+    private static final String NO_IMAGE_CLIPBOARD = "No image found in clipboard.";
+    private static final String MIME_IMAGE_PREFIX = "image/";
+    private static final String VERSION_PREFIX = "Oper ";
 
-    private TextView statusPill;
     private TextView connectSubtitle;
     private TextView pinTogglePill;
     private TextView pinRefreshBtn;
@@ -100,8 +100,11 @@ public final class MainActivity extends AppCompatActivity implements TransferSta
     private TextView sharedChevron;
     private View sharedBody;
     private Button pickFilesButton;
+    private Button pasteImageButton;
+    private TextView shareNoticeText;
     private LinearLayout sharedListContainer;
     private TextView sharedEmptyText;
+    private TextView versionFooterText;
 
     private View noteHeader;
     private TextView noteBadge;
@@ -175,7 +178,6 @@ public final class MainActivity extends AppCompatActivity implements TransferSta
     }
 
     private void bindViews() {
-        statusPill = findViewById(R.id.statusPill);
         connectSubtitle = findViewById(R.id.connectSubtitle);
         pinTogglePill = findViewById(R.id.pinTogglePill);
         pinRefreshBtn = findViewById(R.id.pinRefreshBtn);
@@ -192,8 +194,12 @@ public final class MainActivity extends AppCompatActivity implements TransferSta
         sharedChevron = findViewById(R.id.sharedChevron);
         sharedBody = findViewById(R.id.sharedBody);
         pickFilesButton = findViewById(R.id.pickFilesButton);
+        pasteImageButton = findViewById(R.id.pasteImageButton);
+        shareNoticeText = findViewById(R.id.shareNoticeText);
         sharedListContainer = findViewById(R.id.sharedListContainer);
         sharedEmptyText = findViewById(R.id.sharedEmptyText);
+        versionFooterText = findViewById(R.id.versionFooterText);
+        populateVersionFooter();
 
         noteHeader = findViewById(R.id.noteHeader);
         noteBadge = findViewById(R.id.noteBadge);
@@ -241,6 +247,8 @@ public final class MainActivity extends AppCompatActivity implements TransferSta
 
         pickFilesButton.setOnClickListener(v -> openFilePicker());
 
+        pasteImageButton.setOnClickListener(v -> pasteImageFromClipboard());
+
         noteHeader.setOnClickListener(v -> {
             noteOpen = !noteOpen;
             renderState();
@@ -265,6 +273,54 @@ public final class MainActivity extends AppCompatActivity implements TransferSta
 
         clearDoneButton.setOnClickListener(v -> TransferState.get().clearCompletedActivities());
     }
+
+    private void populateVersionFooter() {
+        try {
+            String versionName = getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+            if (versionName != null && !versionName.isEmpty()) {
+                versionFooterText.setText(VERSION_PREFIX + versionName);
+            }
+        } catch (PackageManager.NameNotFoundException ignored) {
+        }
+    }
+
+    private void pasteImageFromClipboard() {
+        ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+        if (cm == null || !cm.hasPrimaryClip() || cm.getPrimaryClip() == null) {
+            showShareNotice(NO_IMAGE_CLIPBOARD);
+            return;
+        }
+        ClipData clip = cm.getPrimaryClip();
+        int addedCount = 0;
+        for (int i = 0; i < clip.getItemCount(); i++) {
+            Uri uri = clip.getItemAt(i).getUri();
+            if (uri != null) {
+                String mime = getContentResolver().getType(uri);
+                if (mime == null || mime.startsWith(MIME_IMAGE_PREFIX)) {
+                    addSharedUri(uri);
+                    addedCount++;
+                }
+            }
+        }
+        if (addedCount > 0) {
+            shareNoticeText.setVisibility(View.GONE);
+        } else {
+            showShareNotice(NO_IMAGE_CLIPBOARD);
+        }
+    }
+
+    private void showShareNotice(String message) {
+        shareNoticeText.setText(message);
+        shareNoticeText.setVisibility(View.VISIBLE);
+        shareNoticeText.removeCallbacks(hideShareNoticeRunnable);
+        shareNoticeText.postDelayed(hideShareNoticeRunnable, 3000L);
+    }
+
+    private final Runnable hideShareNoticeRunnable = () -> {
+        if (shareNoticeText != null) {
+            shareNoticeText.setVisibility(View.GONE);
+        }
+    };
 
     private void copyToClipboard(String label, String text) {
         ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
@@ -334,9 +390,6 @@ public final class MainActivity extends AppCompatActivity implements TransferSta
         boolean pinEnabled = state.isPinEnabled();
 
         if (running) {
-            statusPill.setText(STATUS_ACTIVE);
-            statusPill.setBackgroundResource(R.drawable.bg_pill_active);
-            statusPill.setTextColor(ContextCompat.getColor(this, R.color.active_text));
             connectSubtitle.setText(SUBTITLE_SCAN_QR);
             resumeButton.setVisibility(View.GONE);
             qrSection.setVisibility(View.VISIBLE);
@@ -364,9 +417,6 @@ public final class MainActivity extends AppCompatActivity implements TransferSta
                 qrImageView.setImageBitmap(qrBmp);
             }
         } else {
-            statusPill.setText(STATUS_STOPPED);
-            statusPill.setBackgroundResource(R.drawable.bg_pill_stopped);
-            statusPill.setTextColor(ContextCompat.getColor(this, R.color.muted));
             connectSubtitle.setText(SUBTITLE_PAUSED);
             pinTogglePill.setVisibility(View.GONE);
             pinRefreshBtn.setVisibility(View.GONE);
