@@ -38,7 +38,7 @@ import java.util.Locale;
 import java.util.UUID;
 
 /**
- * Main screen for Oper - LAN File Transfer (Android Host).
+ * Main screen for Oper - Local File Sharing (Android Host).
  */
 public final class MainActivity extends AppCompatActivity implements TransferState.Listener {
 
