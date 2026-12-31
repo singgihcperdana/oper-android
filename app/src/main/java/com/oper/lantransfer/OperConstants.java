@@ -72,7 +72,7 @@ public final class OperConstants {
     public static final String NOTIF_CHANNEL_ID = "oper_server_channel";
     public static final String NOTIF_CHANNEL_NAME = "Oper Local Server";
     public static final String NOTIF_CHANNEL_DESC = "Keeps Oper file transfer server running";
-    public static final String NOTIF_TITLE = "Oper • LAN File Transfer Active";
+    public static final String NOTIF_TITLE = "Oper • Local File Sharing Active";
     public static final String NOTIF_ACTION_OPEN = "Open";
     public static final String NOTIF_ACTION_STOP = "Stop";
     public static final String WIFI_LOCK_TAG = "Oper:WifiLock";

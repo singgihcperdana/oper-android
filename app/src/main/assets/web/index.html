@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Oper - LAN File Transfer</title>
+    <title>Oper - Local File Sharing</title>
     <style>
         :root {
             --canvas: #f2f5ef;
@@ -52,29 +52,25 @@
             min-width: 0;
         }
         .logo-box {
-            width: 46px;
-            height: 46px;
-            border-radius: 14px;
-            background: var(--lime);
+            width: 50px;
+            height: 50px;
             color: var(--forest);
             display: grid;
             place-items: center;
             flex-shrink: 0;
         }
-        .brand-label {
-            margin: 0 0 2px;
-            font-size: 12px;
-            font-weight: 700;
-            letter-spacing: 0.09em;
-            text-transform: uppercase;
-            color: var(--forest);
-        }
         .brand-title {
             margin: 0;
-            font-size: 20px;
+            font-size: 22px;
             font-weight: 800;
-            line-height: 1.2;
+            line-height: 1.1;
             letter-spacing: -0.02em;
+        }
+        .brand-sub {
+            margin: 3px 0 0;
+            font-size: 13px;
+            font-weight: 500;
+            color: var(--muted);
         }
         .pill {
             display: inline-flex;
@@ -308,20 +304,19 @@
     <header class="card header">
         <div class="brand">
             <span class="logo-box">
-                <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <path d="M3.5 11.5a8.5 8.5 0 0 1 15-5.7" />
-                    <path d="M15.5 4.2 19.2 6l-1.8 3.5" />
-                    <path d="M20.5 12.5a8.5 8.5 0 0 1-15 5.7" />
-                    <path d="M8.5 19.8 4.8 18l1.8-3.5" />
-                    <circle cx="12" cy="12" r="2.6" fill="currentColor" stroke="none" />
+                <svg width="50" height="50" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <circle cx="12" cy="12" r="10.2" fill="#d9f99a" stroke-width="2.3" />
+                    <path d="M6.8 8.8h9.6" stroke-width="2.1" />
+                    <path d="M13.8 6.4 16.6 8.8 13.8 11.2" stroke-width="2.1" />
+                    <path d="M17.2 15.2H7.6" stroke-width="2.1" />
+                    <path d="M10.2 12.8 7.4 15.2 10.2 17.6" stroke-width="2.1" />
                 </svg>
             </span>
             <div>
-                <p class="brand-label">Oper</p>
-                <h1 class="brand-title">LAN File Transfer</h1>
+                <h1 class="brand-title">Oper</h1>
+                <p class="brand-sub">Local File Sharing</p>
             </div>
         </div>
-        <span class="pill"><span class="pill-dot"></span>Active</span>
     </header>
 
     <div id="alertBox" class="hidden"></div>
@@ -372,7 +367,7 @@
                     </span>
                 </div>
                 <p class="drop-title">Drop files here</p>
-                <p class="drop-sub">or choose multiple files from this device.</p>
+                <p class="drop-sub">Choose files, or paste an image (Ctrl+V).</p>
                 <input type="file" id="fileInput" class="hidden" multiple>
                 <button type="button" id="chooseBtn" class="btn-primary" style="margin-top:12px;">Choose files</button>
             </div>
@@ -776,6 +771,28 @@
         e.preventDefault();
         dropZone.classList.remove('drag-over');
         handleFiles(e.dataTransfer.files);
+    });
+
+    window.addEventListener('paste', (e) => {
+        if (mainContent.classList.contains('hidden')) return;
+        const items = e.clipboardData && e.clipboardData.items;
+        if (!items || !items.length) return;
+        const pasted = [];
+        for (const item of items) {
+            if (item.kind === 'file') {
+                const raw = item.getAsFile();
+                if (raw) {
+                    const name = raw.name && raw.name !== 'image.png'
+                        ? raw.name
+                        : `clipboard-${new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)}.png`;
+                    pasted.push(new File([raw], name, { type: raw.type || 'image/png' }));
+                }
+            }
+        }
+        if (pasted.length > 0) {
+            e.preventDefault();
+            handleFiles(pasted);
+        }
     });
 
     initSession();
