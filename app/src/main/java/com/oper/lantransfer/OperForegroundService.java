@@ -12,6 +12,7 @@ import android.os.Build;
 import android.os.IBinder;
 
 import androidx.core.app.NotificationCompat;
+import androidx.core.content.ContextCompat;
 
 import java.io.IOException;
 
@@ -20,11 +21,11 @@ import java.io.IOException;
  */
 public final class OperForegroundService extends Service {
 
-    public static final String ACTION_START = "com.oper.lantransfer.START";
-    public static final String ACTION_STOP = "com.oper.lantransfer.STOP";
-    private static final String CHANNEL_ID = "oper_server_channel";
+    public static final String ACTION_START = OperConstants.SERVICE_ACTION_START;
+    public static final String ACTION_STOP = OperConstants.SERVICE_ACTION_STOP;
+    private static final String CHANNEL_ID = OperConstants.NOTIF_CHANNEL_ID;
     private static final int NOTIFICATION_ID = 1001;
-    private static final int PORT = 8080;
+    private static final int PORT = OperConstants.DEFAULT_PORT;
 
     private OperHttpServer httpServer;
     private WifiManager.WifiLock wifiLock;
@@ -71,7 +72,7 @@ public final class OperForegroundService extends Service {
             return;
         }
         String ip = OperHttpServer.detectLanIp();
-        String url = "http://" + ip + ":" + PORT;
+        String url = OperConstants.HTTP_PREFIX + ip + ":" + PORT;
 
         startForeground(NOTIFICATION_ID, buildNotification(url));
 
@@ -102,7 +103,7 @@ public final class OperForegroundService extends Service {
             int mode = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
                     ? WifiManager.WIFI_MODE_FULL_LOW_LATENCY
                     : WifiManager.WIFI_MODE_FULL_HIGH_PERF;
-            wifiLock = wm.createWifiLock(mode, "Oper:WifiLock");
+            wifiLock = wm.createWifiLock(mode, OperConstants.WIFI_LOCK_TAG);
             wifiLock.setReferenceCounted(false);
             wifiLock.acquire();
         }
@@ -127,16 +128,17 @@ public final class OperForegroundService extends Service {
                 this, 1, stopIntent, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
 
         return new NotificationCompat.Builder(this, CHANNEL_ID)
-                .setSmallIcon(R.drawable.ic_oper_logo)
-                .setContentTitle("Oper • LAN File Transfer Active")
+                .setSmallIcon(R.drawable.ic_oper_notif)
+                .setColor(ContextCompat.getColor(this, R.color.forest))
+                .setContentTitle(OperConstants.NOTIF_TITLE)
                 .setContentText(url)
                 .setOngoing(true)
                 .setSilent(true)
                 .setCategory(NotificationCompat.CATEGORY_SERVICE)
                 .setPriority(NotificationCompat.PRIORITY_DEFAULT)
                 .setContentIntent(openPending)
-                .addAction(0, "Open", openPending)
-                .addAction(0, "Stop", stopPending)
+                .addAction(0, OperConstants.NOTIF_ACTION_OPEN, openPending)
+                .addAction(0, OperConstants.NOTIF_ACTION_STOP, stopPending)
                 .build();
     }
 
@@ -144,12 +146,12 @@ public final class OperForegroundService extends Service {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             NotificationChannel channel = new NotificationChannel(
                     CHANNEL_ID,
-                    "Oper Local Server",
+                    OperConstants.NOTIF_CHANNEL_NAME,
                     NotificationManager.IMPORTANCE_DEFAULT
             );
             channel.setSound(null, null);
             channel.enableVibration(false);
-            channel.setDescription("Keeps Oper file transfer server running");
+            channel.setDescription(OperConstants.NOTIF_CHANNEL_DESC);
             NotificationManager manager = getSystemService(NotificationManager.class);
             if (manager != null) {
                 manager.createNotificationChannel(channel);

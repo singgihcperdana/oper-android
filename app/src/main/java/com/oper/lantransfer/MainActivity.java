@@ -1,6 +1,8 @@
 package com.oper.lantransfer;
 
 import android.Manifest;
+import android.app.DownloadManager;
+import android.content.ActivityNotFoundException;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
@@ -16,10 +18,12 @@ import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.Button;
+import android.widget.EditText;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.TextView;
+import android.widget.Toast;
 
 import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts;
@@ -27,20 +31,66 @@ import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.app.ActivityCompat;
 import androidx.core.content.ContextCompat;
 
+import java.text.SimpleDateFormat;
+import java.util.Date;
 import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
 
 /**
- * Main screen for Oper — LAN File Transfer (Android Host).
+ * Main screen for Oper - LAN File Transfer (Android Host).
  */
 public final class MainActivity extends AppCompatActivity implements TransferState.Listener {
 
+    private static final String CLIP_LABEL_URL = "Oper URL";
+    private static final String CLIP_LABEL_NOTE = "Oper Quick Note";
+    private static final String MIME_ALL = "*/*";
+    private static final String DEFAULT_FILE_NAME = "file";
+    private static final String UNKNOWN_SIZE = "Unknown size";
+    private static final String TOAST_SAVED_DIR = "Files saved in Download/Oper";
+
+    private static final String STATUS_ACTIVE = "● Active";
+    private static final String STATUS_STOPPED = "○ Stopped";
+    private static final String SUBTITLE_SCAN_QR = "Scan the QR code to join";
+    private static final String SUBTITLE_PAUSED = "Sharing paused. Resume or reopen app to share";
+    private static final String PIN_PREFIX = "PIN: ";
+    private static final String PIN_OFF = "PIN: Off";
+    private static final String QR_HELPER_PIN = "Scan QR to join, or enter the PIN when opening URL manually.";
+    private static final String QR_HELPER_DEFAULT = "Join the same Wi-Fi or Hotspot, then scan with any camera.";
+
+    private static final String BTN_COPY_URL = "Copy URL";
+    private static final String BTN_COPY = "Copy";
+    private static final String BTN_COPIED = "Copied";
+    private static final String SYMBOL_REMOVE = "✕";
+    private static final String CHEVRON_UP = "▲";
+    private static final String CHEVRON_DOWN = "▼";
+    private static final String TAP_TO_COLLAPSE = "Tap to collapse";
+    private static final String TAP_TO_MANAGE_FILES = "Tap to manage shared files";
+    private static final String TAP_TO_SHARE_NOTE = "Tap to share a link or short text";
+    private static final String TAP_TO_VIEW_ACTIVITY = "Tap to view transfer progress & history";
+
+    private static final String BADGE_ACTIVE_PREFIX = "● ";
+    private static final String BADGE_ACTIVE_SUFFIX = " active";
+    private static final String BADGE_FAILED = "Failed";
+    private static final String BADGE_OPEN = "Open";
+    private static final String BADGE_DONE = "Done";
+    private static final String DIR_RECEIVED = "Received";
+    private static final String DIR_SENT = "Sent";
+    private static final String PREFIX_DOWN = "↓ ";
+    private static final String PREFIX_UP = "↑ ";
+    private static final String PREFIX_FROM = "From ";
+    private static final String PREFIX_TO = "To ";
+    private static final String PREFIX_SAVED_TO = "Saved to ";
+    private static final String SPEED_FMT = " · %.2f MB/s";
+
     private TextView statusPill;
     private TextView connectSubtitle;
+    private TextView pinTogglePill;
+    private TextView pinRefreshBtn;
     private Button resumeButton;
     private View qrSection;
     private ImageView qrImageView;
+    private TextView qrHelperText;
     private TextView urlText;
     private Button copyUrlButton;
 
@@ -53,17 +103,29 @@ public final class MainActivity extends AppCompatActivity implements TransferSta
     private LinearLayout sharedListContainer;
     private TextView sharedEmptyText;
 
+    private View noteHeader;
+    private TextView noteBadge;
+    private TextView noteSubtitle;
+    private TextView noteChevron;
+    private View noteBody;
+    private EditText noteInput;
+    private TextView noteClearBtn;
+    private Button noteSaveBtn;
+    private LinearLayout noteListContainer;
+    private TextView noteEmptyText;
+
     private View activityHeader;
     private TextView activityBadge;
     private TextView activitySubtitle;
     private TextView activityChevron;
     private View activityBody;
-    private TextView activityPausedNote;
+    private TextView openDownloadsButton;
     private TextView clearDoneButton;
     private LinearLayout activityListContainer;
     private TextView activityEmptyText;
 
     private boolean sharedOpen = false;
+    private boolean noteOpen = false;
     private boolean activityOpen = false;
     private String lastQrUrl = "";
 
@@ -91,7 +153,6 @@ public final class MainActivity extends AppCompatActivity implements TransferSta
         setupInteractions();
         requestNeededPermissions();
 
-        // Auto-start server when app opens
         OperForegroundService.start(this);
     }
 
@@ -116,9 +177,12 @@ public final class MainActivity extends AppCompatActivity implements TransferSta
     private void bindViews() {
         statusPill = findViewById(R.id.statusPill);
         connectSubtitle = findViewById(R.id.connectSubtitle);
+        pinTogglePill = findViewById(R.id.pinTogglePill);
+        pinRefreshBtn = findViewById(R.id.pinRefreshBtn);
         resumeButton = findViewById(R.id.resumeButton);
         qrSection = findViewById(R.id.qrSection);
         qrImageView = findViewById(R.id.qrImageView);
+        qrHelperText = findViewById(R.id.qrHelperText);
         urlText = findViewById(R.id.urlText);
         copyUrlButton = findViewById(R.id.copyUrlButton);
 
@@ -131,12 +195,23 @@ public final class MainActivity extends AppCompatActivity implements TransferSta
         sharedListContainer = findViewById(R.id.sharedListContainer);
         sharedEmptyText = findViewById(R.id.sharedEmptyText);
 
+        noteHeader = findViewById(R.id.noteHeader);
+        noteBadge = findViewById(R.id.noteBadge);
+        noteSubtitle = findViewById(R.id.noteSubtitle);
+        noteChevron = findViewById(R.id.noteChevron);
+        noteBody = findViewById(R.id.noteBody);
+        noteInput = findViewById(R.id.noteInput);
+        noteClearBtn = findViewById(R.id.noteClearBtn);
+        noteSaveBtn = findViewById(R.id.noteSaveBtn);
+        noteListContainer = findViewById(R.id.noteListContainer);
+        noteEmptyText = findViewById(R.id.noteEmptyText);
+
         activityHeader = findViewById(R.id.activityHeader);
         activityBadge = findViewById(R.id.activityBadge);
         activitySubtitle = findViewById(R.id.activitySubtitle);
         activityChevron = findViewById(R.id.activityChevron);
         activityBody = findViewById(R.id.activityBody);
-        activityPausedNote = findViewById(R.id.activityPausedNote);
+        openDownloadsButton = findViewById(R.id.openDownloadsButton);
         clearDoneButton = findViewById(R.id.clearDoneButton);
         activityListContainer = findViewById(R.id.activityListContainer);
         activityEmptyText = findViewById(R.id.activityEmptyText);
@@ -145,14 +220,18 @@ public final class MainActivity extends AppCompatActivity implements TransferSta
     private void setupInteractions() {
         resumeButton.setOnClickListener(v -> OperForegroundService.start(this));
 
+        pinTogglePill.setOnClickListener(v -> {
+            TransferState state = TransferState.get();
+            state.setPinEnabled(!state.isPinEnabled());
+        });
+
+        pinRefreshBtn.setOnClickListener(v -> TransferState.get().regeneratePin());
+
         copyUrlButton.setOnClickListener(v -> {
             String url = TransferState.get().getServerUrl();
-            ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
-            if (cm != null && !url.isEmpty()) {
-                cm.setPrimaryClip(ClipData.newPlainText("Oper URL", url));
-                copyUrlButton.setText("Copied");
-                copyUrlButton.postDelayed(() -> copyUrlButton.setText("Copy URL"), 2000);
-            }
+            copyToClipboard(CLIP_LABEL_URL, url);
+            copyUrlButton.setText(BTN_COPIED);
+            copyUrlButton.postDelayed(() -> copyUrlButton.setText(BTN_COPY_URL), 2000);
         });
 
         sharedHeader.setOnClickListener(v -> {
@@ -162,18 +241,64 @@ public final class MainActivity extends AppCompatActivity implements TransferSta
 
         pickFilesButton.setOnClickListener(v -> openFilePicker());
 
+        noteHeader.setOnClickListener(v -> {
+            noteOpen = !noteOpen;
+            renderState();
+        });
+
+        noteClearBtn.setOnClickListener(v -> TransferState.get().clearNotes());
+
+        noteSaveBtn.setOnClickListener(v -> {
+            String text = noteInput.getText().toString().trim();
+            if (!text.isEmpty()) {
+                TransferState.get().addNote(text, OperConstants.SENDER_HOST);
+                noteInput.setText("");
+            }
+        });
+
         activityHeader.setOnClickListener(v -> {
             activityOpen = !activityOpen;
             renderState();
         });
 
+        openDownloadsButton.setOnClickListener(v -> openDownloadsFolder());
+
         clearDoneButton.setOnClickListener(v -> TransferState.get().clearCompletedActivities());
+    }
+
+    private void copyToClipboard(String label, String text) {
+        ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+        if (cm != null && text != null && !text.isEmpty()) {
+            cm.setPrimaryClip(ClipData.newPlainText(label, text));
+        }
+    }
+
+    private void openDownloadsFolder() {
+        try {
+            startActivity(new Intent(DownloadManager.ACTION_VIEW_DOWNLOADS));
+        } catch (ActivityNotFoundException e) {
+            Toast.makeText(this, TOAST_SAVED_DIR, Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private void openReceivedFile(TransferState.ActivityItem item) {
+        if (item.savedUri != null) {
+            Intent viewIntent = new Intent(Intent.ACTION_VIEW);
+            viewIntent.setData(item.savedUri);
+            viewIntent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            try {
+                startActivity(Intent.createChooser(viewIntent, item.name));
+                return;
+            } catch (ActivityNotFoundException ignored) {
+            }
+        }
+        openDownloadsFolder();
     }
 
     private void openFilePicker() {
         Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
         intent.addCategory(Intent.CATEGORY_OPENABLE);
-        intent.setType("*/*");
+        intent.setType(MIME_ALL);
         intent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
         intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
         pickFilesLauncher.launch(intent);
@@ -185,7 +310,7 @@ public final class MainActivity extends AppCompatActivity implements TransferSta
             getContentResolver().takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION);
         } catch (SecurityException ignored) {
         }
-        String name = "file";
+        String name = DEFAULT_FILE_NAME;
         long size = -1L;
         try (Cursor cursor = getContentResolver().query(uri, null, null, null, null)) {
             if (cursor != null && cursor.moveToFirst()) {
@@ -206,40 +331,59 @@ public final class MainActivity extends AppCompatActivity implements TransferSta
     private void renderState() {
         TransferState state = TransferState.get();
         boolean running = state.isServerRunning();
+        boolean pinEnabled = state.isPinEnabled();
 
         if (running) {
-            statusPill.setText("● Active");
+            statusPill.setText(STATUS_ACTIVE);
             statusPill.setBackgroundResource(R.drawable.bg_pill_active);
             statusPill.setTextColor(ContextCompat.getColor(this, R.color.active_text));
-            connectSubtitle.setText("Scan the QR code to join");
+            connectSubtitle.setText(SUBTITLE_SCAN_QR);
             resumeButton.setVisibility(View.GONE);
             qrSection.setVisibility(View.VISIBLE);
 
-            String url = state.getServerUrl();
-            urlText.setText(url);
-            if (!url.isEmpty() && !url.equals(lastQrUrl)) {
-                lastQrUrl = url;
-                Bitmap qrBmp = QrCodeGenerator.toBitmap(url, 480);
+            pinTogglePill.setVisibility(View.VISIBLE);
+            if (pinEnabled) {
+                pinTogglePill.setText(PIN_PREFIX + state.getPinCode());
+                pinTogglePill.setBackgroundResource(R.drawable.bg_pill_active);
+                pinTogglePill.setTextColor(ContextCompat.getColor(this, R.color.forest));
+                pinRefreshBtn.setVisibility(View.VISIBLE);
+                qrHelperText.setText(QR_HELPER_PIN);
+            } else {
+                pinTogglePill.setText(PIN_OFF);
+                pinTogglePill.setBackgroundResource(R.drawable.bg_pill_stopped);
+                pinTogglePill.setTextColor(ContextCompat.getColor(this, R.color.muted));
+                pinRefreshBtn.setVisibility(View.GONE);
+                qrHelperText.setText(QR_HELPER_DEFAULT);
+            }
+
+            urlText.setText(state.getServerUrl());
+            String qrUrl = state.getQrUrl();
+            if (!qrUrl.isEmpty() && !qrUrl.equals(lastQrUrl)) {
+                lastQrUrl = qrUrl;
+                Bitmap qrBmp = QrCodeGenerator.toBitmap(qrUrl, 480);
                 qrImageView.setImageBitmap(qrBmp);
             }
         } else {
-            statusPill.setText("○ Stopped");
+            statusPill.setText(STATUS_STOPPED);
             statusPill.setBackgroundResource(R.drawable.bg_pill_stopped);
             statusPill.setTextColor(ContextCompat.getColor(this, R.color.muted));
-            connectSubtitle.setText("Sharing paused. Resume or reopen app to share");
+            connectSubtitle.setText(SUBTITLE_PAUSED);
+            pinTogglePill.setVisibility(View.GONE);
+            pinRefreshBtn.setVisibility(View.GONE);
             resumeButton.setVisibility(View.VISIBLE);
             qrSection.setVisibility(View.GONE);
         }
 
         renderSharedPanel(state);
+        renderNotePanel(state);
         renderActivityPanel(state);
     }
 
     private void renderSharedPanel(TransferState state) {
         List<TransferState.SharedItem> items = state.getSharedItems();
         sharedCountBadge.setText(String.valueOf(items.size()));
-        sharedSubtitle.setText(sharedOpen ? "Tap to collapse" : "Tap to manage shared files");
-        sharedChevron.setText(sharedOpen ? "▲" : "▼");
+        sharedSubtitle.setText(sharedOpen ? TAP_TO_COLLAPSE : TAP_TO_MANAGE_FILES);
+        sharedChevron.setText(sharedOpen ? CHEVRON_UP : CHEVRON_DOWN);
         sharedBody.setVisibility(sharedOpen ? View.VISIBLE : View.GONE);
 
         if (!sharedOpen) {
@@ -269,7 +413,7 @@ public final class MainActivity extends AppCompatActivity implements TransferSta
             nameView.setEllipsize(TextUtils.TruncateAt.MIDDLE);
 
             TextView sizeView = new TextView(this);
-            sizeView.setText(item.sizeBytes >= 0 ? TransferState.formatSize(item.sizeBytes) : "Unknown size");
+            sizeView.setText(item.sizeBytes >= 0 ? TransferState.formatSize(item.sizeBytes) : UNKNOWN_SIZE);
             sizeView.setTextColor(ContextCompat.getColor(this, R.color.muted));
             sizeView.setTextSize(12f);
 
@@ -277,7 +421,7 @@ public final class MainActivity extends AppCompatActivity implements TransferSta
             info.addView(sizeView);
 
             TextView removeBtn = new TextView(this);
-            removeBtn.setText("✕");
+            removeBtn.setText(SYMBOL_REMOVE);
             removeBtn.setTextColor(ContextCompat.getColor(this, R.color.muted));
             removeBtn.setTextSize(16f);
             removeBtn.setPadding(dp(12), dp(6), dp(6), dp(6));
@@ -286,6 +430,71 @@ public final class MainActivity extends AppCompatActivity implements TransferSta
             row.addView(info);
             row.addView(removeBtn);
             sharedListContainer.addView(row);
+        }
+    }
+
+    private void renderNotePanel(TransferState state) {
+        List<TransferState.NoteItem> notes = state.getNotes();
+        if (notes.isEmpty()) {
+            noteBadge.setVisibility(View.GONE);
+            noteSubtitle.setText(noteOpen ? TAP_TO_COLLAPSE : TAP_TO_SHARE_NOTE);
+        } else {
+            noteBadge.setVisibility(View.VISIBLE);
+            noteBadge.setText(String.valueOf(notes.size()));
+            noteSubtitle.setText(noteOpen ? TAP_TO_COLLAPSE : notes.get(0).text);
+        }
+        noteChevron.setText(noteOpen ? CHEVRON_UP : CHEVRON_DOWN);
+        noteBody.setVisibility(noteOpen ? View.VISIBLE : View.GONE);
+
+        if (!noteOpen) {
+            return;
+        }
+
+        noteClearBtn.setVisibility(notes.isEmpty() ? View.GONE : View.VISIBLE);
+        noteEmptyText.setVisibility(notes.isEmpty() ? View.VISIBLE : View.GONE);
+        noteListContainer.removeAllViews();
+
+        SimpleDateFormat sdf = new SimpleDateFormat(OperConstants.TIME_FORMAT_HM, Locale.getDefault());
+        for (TransferState.NoteItem item : notes) {
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(0, dp(8), 0, dp(8));
+
+            LinearLayout info = new LinearLayout(this);
+            info.setOrientation(LinearLayout.VERTICAL);
+            info.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+
+            TextView metaView = new TextView(this);
+            metaView.setText(item.sender + OperConstants.CLIENT_SEPARATOR + sdf.format(new Date(item.createdAtMillis)));
+            metaView.setTextColor(ContextCompat.getColor(this, R.color.forest));
+            metaView.setTextSize(11f);
+            metaView.setTypeface(null, android.graphics.Typeface.BOLD);
+
+            TextView textView = new TextView(this);
+            textView.setText(item.text);
+            textView.setTextColor(ContextCompat.getColor(this, R.color.ink));
+            textView.setTextSize(14f);
+
+            info.addView(metaView);
+            info.addView(textView);
+
+            TextView copyBtn = new TextView(this);
+            copyBtn.setText(BTN_COPY);
+            copyBtn.setBackgroundResource(R.drawable.bg_btn_secondary);
+            copyBtn.setTextColor(ContextCompat.getColor(this, R.color.forest));
+            copyBtn.setTextSize(12f);
+            copyBtn.setTypeface(null, android.graphics.Typeface.BOLD);
+            copyBtn.setPadding(dp(10), dp(6), dp(10), dp(6));
+            copyBtn.setOnClickListener(v -> {
+                copyToClipboard(CLIP_LABEL_NOTE, item.text);
+                copyBtn.setText(BTN_COPIED);
+                copyBtn.postDelayed(() -> copyBtn.setText(BTN_COPY), 1500);
+            });
+
+            row.addView(info);
+            row.addView(copyBtn);
+            noteListContainer.addView(row);
         }
     }
 
@@ -298,7 +507,7 @@ public final class MainActivity extends AppCompatActivity implements TransferSta
         } else {
             activityBadge.setVisibility(View.VISIBLE);
             if (activeCount > 0) {
-                activityBadge.setText("● " + activeCount + " active");
+                activityBadge.setText(BADGE_ACTIVE_PREFIX + activeCount + BADGE_ACTIVE_SUFFIX);
                 activityBadge.setBackgroundResource(R.drawable.bg_pill_active);
                 activityBadge.setTextColor(ContextCompat.getColor(this, R.color.forest));
             } else {
@@ -308,15 +517,14 @@ public final class MainActivity extends AppCompatActivity implements TransferSta
             }
         }
 
-        activitySubtitle.setText(activityOpen ? "Tap to collapse" : "Tap to view transfer progress & history");
-        activityChevron.setText(activityOpen ? "▲" : "▼");
+        activitySubtitle.setText(activityOpen ? TAP_TO_COLLAPSE : TAP_TO_VIEW_ACTIVITY);
+        activityChevron.setText(activityOpen ? CHEVRON_UP : CHEVRON_DOWN);
         activityBody.setVisibility(activityOpen ? View.VISIBLE : View.GONE);
 
         if (!activityOpen) {
             return;
         }
 
-        activityPausedNote.setVisibility(View.GONE);
         boolean hasDone = false;
         for (TransferState.ActivityItem item : items) {
             if (item.done || item.failed) {
@@ -339,7 +547,7 @@ public final class MainActivity extends AppCompatActivity implements TransferSta
 
             TextView nameView = new TextView(this);
             nameView.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-            nameView.setText((item.isUpload ? "↓ " : "↑ ") + item.name);
+            nameView.setText((item.isUpload ? PREFIX_DOWN : PREFIX_UP) + item.name);
             nameView.setTextColor(ContextCompat.getColor(this, R.color.ink));
             nameView.setTextSize(14f);
             nameView.setTypeface(null, android.graphics.Typeface.BOLD);
@@ -349,11 +557,11 @@ public final class MainActivity extends AppCompatActivity implements TransferSta
             statusBadge.setTextSize(12f);
             statusBadge.setTypeface(null, android.graphics.Typeface.BOLD);
             if (item.failed) {
-                statusBadge.setText("Failed");
+                statusBadge.setText(BADGE_FAILED);
                 statusBadge.setBackgroundResource(R.drawable.bg_pill_stopped);
                 statusBadge.setTextColor(ContextCompat.getColor(this, R.color.muted));
             } else if (item.done) {
-                statusBadge.setText("Done");
+                statusBadge.setText(item.isUpload ? BADGE_OPEN : BADGE_DONE);
                 statusBadge.setBackgroundResource(R.drawable.bg_soft_tile);
                 statusBadge.setTextColor(ContextCompat.getColor(this, R.color.forest));
             } else {
@@ -366,24 +574,36 @@ public final class MainActivity extends AppCompatActivity implements TransferSta
             top.addView(statusBadge);
             row.addView(top);
 
-            String dirLabel = item.isUpload ? "Received" : "Sent";
+            String dirLabel = item.isUpload ? DIR_RECEIVED : DIR_SENT;
             String sizeLabel = TransferState.formatSize(item.totalBytes > 0 ? item.totalBytes : item.transferredBytes);
             String speedLabel = (!item.done && !item.failed && item.speedBytesPerSec > 0)
-                    ? String.format(Locale.US, " · %.2f MB/s", item.speedBytesPerSec / (1024.0 * 1024.0))
+                    ? String.format(Locale.US, SPEED_FMT, item.speedBytesPerSec / (1024.0 * 1024.0))
                     : "";
 
             TextView metaView = new TextView(this);
-            metaView.setText(dirLabel + " · " + sizeLabel + speedLabel);
+            metaView.setText(dirLabel + OperConstants.CLIENT_SEPARATOR + sizeLabel + speedLabel);
             metaView.setTextColor(ContextCompat.getColor(this, R.color.muted));
             metaView.setTextSize(12f);
             row.addView(metaView);
 
             if (item.clientLabel != null && !item.clientLabel.isEmpty()) {
                 TextView clientView = new TextView(this);
-                clientView.setText((item.isUpload ? "From " : "To ") + item.clientLabel);
+                clientView.setText((item.isUpload ? PREFIX_FROM : PREFIX_TO) + item.clientLabel);
                 clientView.setTextColor(ContextCompat.getColor(this, R.color.muted));
                 clientView.setTextSize(11f);
                 row.addView(clientView);
+            }
+
+            if (item.done && item.isUpload && item.savedPath != null) {
+                TextView pathView = new TextView(this);
+                pathView.setText(PREFIX_SAVED_TO + item.savedPath);
+                pathView.setTextColor(ContextCompat.getColor(this, R.color.forest));
+                pathView.setTextSize(11f);
+                row.addView(pathView);
+
+                row.setClickable(true);
+                row.setFocusable(true);
+                row.setOnClickListener(v -> openReceivedFile(item));
             }
 
             if (!item.done && !item.failed) {
