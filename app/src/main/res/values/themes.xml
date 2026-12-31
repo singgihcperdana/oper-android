@@ -6,5 +6,11 @@
         <item name="android:windowLightStatusBar">true</item>
         <item name="colorPrimary">@color/forest</item>
         <item name="colorAccent">@color/forest</item>
+        <item name="android:buttonStyle">@style/Widget.Oper.Button</item>
+    </style>
+
+    <style name="Widget.Oper.Button" parent="Widget.AppCompat.Button">
+        <item name="android:stateListAnimator">@null</item>
+        <item name="android:elevation">0dp</item>
     </style>
 </resources>

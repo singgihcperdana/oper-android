@@ -45,7 +45,7 @@ public final class QrCodeGenerator {
         int bmpSize = total * scale;
 
         Bitmap bitmap = Bitmap.createBitmap(bmpSize, bmpSize, Bitmap.Config.ARGB_8888);
-        int dark = Color.parseColor("#16241B");
+        int dark = Color.parseColor(OperConstants.QR_DARK_HEX);
         int light = Color.WHITE;
 
         int[] pixels = new int[bmpSize * bmpSize];

@@ -36,12 +36,17 @@ import java.util.concurrent.Executors;
 
 /**
  * Portable Pure Java HTTP/1.1 Server using ServerSocket for Android.
- * Streams uploads to Download/Oper and downloads from user-picked SharedItems using 64 KB chunks.
+ * Supports optional 4-digit PIN auth, 2-way Quick Note, Auto-Sync, and 64 KB streaming transfers.
  */
 public final class OperHttpServer {
 
     private static final int BUFFER_SIZE = 64 * 1024; // 64 KB
     private static final long PROGRESS_NOTIFY_INTERVAL_MS = 400L;
+    private static final String JSON_OK = "{\"ok\":true}";
+    private static final String JSON_UNAUTHORIZED = "{\"status\":\"unauthorized\",\"message\":\"PIN required\"}";
+    private static final String JSON_INCORRECT_PIN = "{\"ok\":false,\"message\":\"Incorrect PIN\"}";
+    private static final String JSON_MISSING_FILENAME = "{\"status\":\"error\",\"message\":\"Missing X-Filename header\"}";
+    private static final String JSON_INVALID_FILENAME = "{\"status\":\"error\",\"message\":\"Invalid filename\"}";
 
     private final Context context;
     private final int port;
@@ -99,7 +104,7 @@ public final class OperHttpServer {
                     InetAddress addr = addresses.nextElement();
                     if (addr instanceof Inet4Address && !addr.isLoopbackAddress()) {
                         String ip = addr.getHostAddress();
-                        if (ip != null && (ip.startsWith("192.168.") || ip.startsWith("10."))) {
+                        if (ip != null && (ip.startsWith(OperConstants.LAN_PREFIX_192) || ip.startsWith(OperConstants.LAN_PREFIX_10))) {
                             return ip;
                         }
                         if (addr.isSiteLocalAddress() && secondary == null) {
@@ -110,7 +115,7 @@ public final class OperHttpServer {
             }
         } catch (SocketException ignored) {
         }
-        return secondary != null ? secondary : "127.0.0.1";
+        return secondary != null ? secondary : OperConstants.FALLBACK_LAN_IP;
     }
 
     private void handleClient(Socket socket) {
@@ -152,17 +157,28 @@ public final class OperHttpServer {
                 query = rawTarget.substring(qIdx + 1);
             }
 
-            String remoteIp = s.getInetAddress() != null ? s.getInetAddress().getHostAddress() : "unknown";
-            String clientLabel = formatClientLabel(headers.get("user-agent"), remoteIp);
+            String remoteIp = s.getInetAddress() != null ? s.getInetAddress().getHostAddress() : OperConstants.UNKNOWN_IP;
+            String clientLabel = formatClientLabel(headers.get(OperConstants.HEADER_USER_AGENT), remoteIp);
+            String sessionToken = extractCookie(headers.get(OperConstants.HEADER_COOKIE), OperConstants.SESSION_COOKIE_NAME);
 
-            if ("GET".equals(method) && ("/".equals(path) || "/index.html".equals(path))) {
-                serveAssetHtml(out, "web/index.html");
-            } else if ("GET".equals(method) && "/api/files".equals(path)) {
+            if (OperConstants.METHOD_GET.equals(method) && (OperConstants.PATH_ROOT.equals(path) || OperConstants.PATH_INDEX.equals(path))) {
+                serveAssetHtml(out, OperConstants.ASSET_WEB_INDEX);
+            } else if (OperConstants.METHOD_GET.equals(method) && OperConstants.PATH_API_STATUS.equals(path)) {
+                handleStatus(out, sessionToken);
+            } else if (OperConstants.METHOD_POST.equals(method) && OperConstants.PATH_API_AUTH.equals(path)) {
+                handleAuth(in, out, headers);
+            } else if (!TransferState.get().isAuthorized(sessionToken)) {
+                sendJson(out, 401, JSON_UNAUTHORIZED);
+            } else if (OperConstants.METHOD_GET.equals(method) && OperConstants.PATH_API_SYNC.equals(path)) {
+                handleSync(out);
+            } else if (OperConstants.METHOD_GET.equals(method) && OperConstants.PATH_API_FILES.equals(path)) {
                 handleListFiles(out);
-            } else if ("POST".equals(method) && "/api/upload".equals(path)) {
-                s.setSoTimeout(0); // Allow long streaming uploads
+            } else if (OperConstants.METHOD_POST.equals(method) && OperConstants.PATH_API_NOTE.equals(path)) {
+                handleUpdateNote(in, out, headers, clientLabel);
+            } else if (OperConstants.METHOD_POST.equals(method) && OperConstants.PATH_API_UPLOAD.equals(path)) {
+                s.setSoTimeout(0);
                 handleUpload(in, out, headers, clientLabel);
-            } else if ("GET".equals(method) && "/api/download".equals(path)) {
+            } else if (OperConstants.METHOD_GET.equals(method) && OperConstants.PATH_API_DOWNLOAD.equals(path)) {
                 s.setSoTimeout(0);
                 handleDownload(out, query, clientLabel);
             } else {
@@ -183,14 +199,95 @@ public final class OperHttpServer {
             }
             bytes = baos.toByteArray();
         }
-        sendBytes(out, 200, "text/html; charset=utf-8", bytes);
+        sendBytes(out, 200, OperConstants.CONTENT_TYPE_HTML, bytes);
+    }
+
+    private void handleStatus(OutputStream out, String sessionToken) throws IOException {
+        TransferState state = TransferState.get();
+        boolean pinRequired = state.isPinEnabled();
+        boolean authenticated = state.isAuthorized(sessionToken);
+        String json = "{\"pinRequired\":" + pinRequired
+                + ",\"authenticated\":" + authenticated
+                + ",\"syncVersion\":" + state.getSyncVersion() + "}";
+        sendJson(out, 200, json);
+    }
+
+    private void handleAuth(InputStream in, OutputStream out, Map<String, String> headers) throws IOException {
+        String body = readSmallBody(in, headers, 1024);
+        String pinCandidate = body.trim();
+        TransferState state = TransferState.get();
+
+        if (!state.isPinEnabled()) {
+            sendJson(out, 200, JSON_OK);
+            return;
+        }
+
+        String token = state.issueSessionTokenIfPinMatches(pinCandidate);
+        if (token == null) {
+            sendJson(out, 401, JSON_INCORRECT_PIN);
+            return;
+        }
+
+        byte[] bytes = JSON_OK.getBytes(StandardCharsets.UTF_8);
+        String respHeaders = "HTTP/1.1 200 OK\r\n"
+                + "Content-Type: " + OperConstants.CONTENT_TYPE_JSON + "\r\n"
+                + "Set-Cookie: " + OperConstants.SESSION_COOKIE_NAME + "=" + token + "; Path=/; HttpOnly; SameSite=Lax\r\n"
+                + "Content-Length: " + bytes.length + "\r\n"
+                + "Cache-Control: no-store\r\n"
+                + "Connection: close\r\n\r\n";
+        out.write(respHeaders.getBytes(StandardCharsets.US_ASCII));
+        out.write(bytes);
+        out.flush();
+    }
+
+    private void handleSync(OutputStream out) throws IOException {
+        TransferState state = TransferState.get();
+        String filesJson = buildFilesJson(state.getSharedItems());
+        String notesJson = buildNotesJson(state.getNotes());
+        String json = "{\"syncVersion\":" + state.getSyncVersion()
+                + ",\"notes\":" + notesJson
+                + ",\"files\":" + filesJson + "}";
+        sendJson(out, 200, json);
     }
 
     private void handleListFiles(OutputStream out) throws IOException {
-        TransferState.get().touchActivity();
-        List<TransferState.SharedItem> items = TransferState.get().getSharedItems();
-        SimpleDateFormat sdf = new SimpleDateFormat("MMM d, HH:mm", Locale.getDefault());
+        String filesJson = buildFilesJson(TransferState.get().getSharedItems());
+        sendJson(out, 200, filesJson);
+    }
 
+    private void handleUpdateNote(InputStream in, OutputStream out, Map<String, String> headers, String clientLabel) throws IOException {
+        String note = readSmallBody(in, headers, 32 * 1024);
+        String headerSender = headers.get(OperConstants.HEADER_X_SENDER);
+        String sender = clientLabel;
+        if (headerSender != null && !headerSender.trim().isEmpty()) {
+            String decoded = URLDecoder.decode(headerSender.trim(), StandardCharsets.UTF_8.name());
+            if (!decoded.isEmpty()) {
+                sender = decoded + " (" + clientLabel + ")";
+            }
+        }
+        TransferState.get().addNote(note, sender);
+        sendJson(out, 200, "{\"ok\":true,\"syncVersion\":" + TransferState.get().getSyncVersion() + "}");
+    }
+
+    private String buildNotesJson(List<TransferState.NoteItem> items) {
+        SimpleDateFormat sdf = new SimpleDateFormat(OperConstants.TIME_FORMAT_HM, Locale.getDefault());
+        StringBuilder json = new StringBuilder("[");
+        for (int i = 0; i < items.size(); i++) {
+            TransferState.NoteItem item = items.get(i);
+            if (i > 0) {
+                json.append(',');
+            }
+            json.append("{\"id\":").append(item.id)
+                    .append(",\"text\":\"").append(escapeJson(item.text)).append('"')
+                    .append(",\"sender\":\"").append(escapeJson(item.sender)).append('"')
+                    .append(",\"time\":\"").append(escapeJson(sdf.format(new Date(item.createdAtMillis)))).append("\"}");
+        }
+        json.append(']');
+        return json.toString();
+    }
+
+    private String buildFilesJson(List<TransferState.SharedItem> items) {
+        SimpleDateFormat sdf = new SimpleDateFormat(OperConstants.DATE_FORMAT_FILE, Locale.getDefault());
         StringBuilder json = new StringBuilder("[");
         for (int i = 0; i < items.size(); i++) {
             TransferState.SharedItem item = items.get(i);
@@ -204,36 +301,27 @@ public final class OperHttpServer {
                     .append(",\"added\":\"").append(escapeJson(sdf.format(new Date(item.addedAtMillis)))).append("\"}");
         }
         json.append(']');
-        sendBytes(out, 200, "application/json; charset=utf-8", json.toString().getBytes(StandardCharsets.UTF_8));
+        return json.toString();
     }
 
     private void handleUpload(InputStream in, OutputStream out, Map<String, String> headers, String clientLabel) throws IOException {
-        String rawFilename = headers.get("x-filename");
+        String rawFilename = headers.get(OperConstants.HEADER_X_FILENAME);
         if (rawFilename == null || rawFilename.isEmpty()) {
-            sendJson(out, 400, "{\"status\":\"error\",\"message\":\"Missing X-Filename header\"}");
+            sendJson(out, 400, JSON_MISSING_FILENAME);
             return;
         }
 
         String decodedName = URLDecoder.decode(rawFilename, StandardCharsets.UTF_8.name());
         String safeName = sanitizeFilename(decodedName);
         if (safeName.isEmpty()) {
-            sendJson(out, 400, "{\"status\":\"error\",\"message\":\"Invalid filename\"}");
+            sendJson(out, 400, JSON_INVALID_FILENAME);
             return;
         }
 
-        long contentLength = -1L;
-        String clHeader = headers.get("content-length");
-        if (clHeader != null) {
-            try {
-                contentLength = Long.parseLong(clHeader.trim());
-            } catch (NumberFormatException ignored) {
-            }
-        }
-
+        long contentLength = parseContentLength(headers);
         TransferState.ActivityItem activity = TransferState.get().startActivity(safeName, Math.max(0, contentLength), true, clientLabel);
-        boolean success = false;
-        String savedName = safeName;
-        long totalRead = 0;
+        String savedName;
+        long totalRead;
 
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -242,14 +330,13 @@ public final class OperHttpServer {
                 savedName = saveToLegacyDownloads(in, safeName, contentLength, activity);
             }
             totalRead = activity.transferredBytes;
-            success = true;
         } catch (IOException e) {
             TransferState.get().finishActivity(activity, false);
             sendJson(out, 500, "{\"status\":\"error\",\"message\":\"" + escapeJson(e.getMessage()) + "\"}");
             return;
         }
 
-        TransferState.get().finishActivity(activity, success);
+        TransferState.get().finishActivity(activity, true);
         String json = "{\"status\":\"ok\",\"filename\":\"" + escapeJson(savedName)
                 + "\",\"sizeBytes\":" + totalRead
                 + ",\"size\":\"" + escapeJson(TransferState.formatSize(totalRead)) + "\"}";
@@ -260,8 +347,8 @@ public final class OperHttpServer {
         ContentResolver resolver = context.getContentResolver();
         ContentValues values = new ContentValues();
         values.put(MediaStore.Downloads.DISPLAY_NAME, filename);
-        values.put(MediaStore.Downloads.MIME_TYPE, "application/octet-stream");
-        values.put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/Oper");
+        values.put(MediaStore.Downloads.MIME_TYPE, OperConstants.MIME_OCTET_STREAM);
+        values.put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/" + OperConstants.OPER_DIR_NAME);
         values.put(MediaStore.Downloads.IS_PENDING, 1);
 
         Uri itemUri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
@@ -282,12 +369,14 @@ public final class OperHttpServer {
         ContentValues publish = new ContentValues();
         publish.put(MediaStore.Downloads.IS_PENDING, 0);
         resolver.update(itemUri, publish, null, null);
+        activity.savedUri = itemUri;
+        activity.savedPath = OperConstants.DOWNLOAD_OPER_PREFIX + filename;
         return filename;
     }
 
     @SuppressWarnings("deprecation")
     private String saveToLegacyDownloads(InputStream in, String filename, long contentLength, TransferState.ActivityItem activity) throws IOException {
-        File dir = new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "Oper");
+        File dir = new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), OperConstants.OPER_DIR_NAME);
         if (!dir.exists() && !dir.mkdirs()) {
             throw new IOException("Unable to create Download/Oper directory");
         }
@@ -301,6 +390,7 @@ public final class OperHttpServer {
             }
             throw e;
         }
+        activity.savedPath = OperConstants.DOWNLOAD_OPER_PREFIX + target.getName();
         return target.getName();
     }
 
@@ -336,7 +426,6 @@ public final class OperHttpServer {
                 activity.speedBytesPerSec = ((total - lastNotifyBytes) * 1000.0) / dt;
                 lastNotifyTime = now;
                 lastNotifyBytes = total;
-                TransferState.get().touchActivity();
                 TransferState.get().notifyChanged();
             }
         }
@@ -344,8 +433,8 @@ public final class OperHttpServer {
     }
 
     private void handleDownload(OutputStream out, String query, String clientLabel) throws IOException {
-        String idParam = extractQueryParam(query, "id");
-        String fileParam = extractQueryParam(query, "file");
+        String idParam = extractQueryParam(query, OperConstants.QUERY_PARAM_ID);
+        String fileParam = extractQueryParam(query, OperConstants.QUERY_PARAM_FILE);
         String lookup = idParam != null ? idParam : fileParam;
         if (lookup == null || lookup.isEmpty()) {
             sendText(out, 400, "Missing file parameter");
@@ -363,7 +452,7 @@ public final class OperHttpServer {
         String utf8Encoded = URLEncoder.encode(item.name, StandardCharsets.UTF_8.name()).replace("+", "%20");
 
         String headerBlock = "HTTP/1.1 200 OK\r\n"
-                + "Content-Type: application/octet-stream\r\n"
+                + "Content-Type: " + OperConstants.MIME_OCTET_STREAM + "\r\n"
                 + "Content-Disposition: attachment; filename=\"" + asciiFallback + "\"; filename*=UTF-8''" + utf8Encoded + "\r\n"
                 + (item.sizeBytes >= 0 ? "Content-Length: " + item.sizeBytes + "\r\n" : "")
                 + "Connection: close\r\n\r\n";
@@ -391,7 +480,6 @@ public final class OperHttpServer {
                     activity.speedBytesPerSec = ((total - lastNotifyBytes) * 1000.0) / dt;
                     lastNotifyTime = now;
                     lastNotifyBytes = total;
-                    TransferState.get().touchActivity();
                     TransferState.get().notifyChanged();
                 }
             }
@@ -403,32 +491,68 @@ public final class OperHttpServer {
         }
     }
 
+    private static long parseContentLength(Map<String, String> headers) {
+        String clHeader = headers.get(OperConstants.HEADER_CONTENT_LENGTH);
+        if (clHeader != null) {
+            try {
+                return Long.parseLong(clHeader.trim());
+            } catch (NumberFormatException ignored) {
+            }
+        }
+        return -1L;
+    }
+
+    private static String readSmallBody(InputStream in, Map<String, String> headers, int maxBytes) throws IOException {
+        long cl = parseContentLength(headers);
+        if (cl <= 0) {
+            return "";
+        }
+        int toRead = (int) Math.min(cl, maxBytes);
+        ByteArrayOutputStream baos = new ByteArrayOutputStream(toRead);
+        byte[] buf = new byte[1024];
+        int remaining = toRead;
+        while (remaining > 0) {
+            int r = in.read(buf, 0, Math.min(buf.length, remaining));
+            if (r == -1) break;
+            baos.write(buf, 0, r);
+            remaining -= r;
+        }
+        return baos.toString(StandardCharsets.UTF_8.name());
+    }
+
+    private static String extractCookie(String cookieHeader, String name) {
+        if (cookieHeader == null || cookieHeader.isEmpty()) {
+            return null;
+        }
+        for (String part : cookieHeader.split(";")) {
+            String trimmed = part.trim();
+            int eq = trimmed.indexOf('=');
+            if (eq > 0 && name.equals(trimmed.substring(0, eq).trim())) {
+                return trimmed.substring(eq + 1).trim();
+            }
+        }
+        return null;
+    }
+
     private static String formatClientLabel(String userAgent, String ip) {
         String ua = userAgent != null ? userAgent : "";
         String device;
-        if (ua.contains("iPhone") || ua.contains("iPad")) {
-            device = ua.contains("iPad") ? "iPad" : "iPhone";
-            if (ua.contains("Safari") && !ua.contains("CriOS")) {
-                device += " Safari";
-            }
-        } else if (ua.contains("Android")) {
-            device = "Android";
-            if (ua.contains("Chrome")) {
-                device += " Chrome";
-            }
-        } else if (ua.contains("Windows")) {
-            device = "Windows";
-            if (ua.contains("Edg/")) {
-                device += " Edge";
-            } else if (ua.contains("Chrome")) {
-                device += " Chrome";
-            }
+        if (ua.contains(OperConstants.DEVICE_IPHONE)) {
+            device = OperConstants.DEVICE_IPHONE;
+        } else if (ua.contains(OperConstants.DEVICE_IPAD)) {
+            device = OperConstants.DEVICE_IPAD;
+        } else if (ua.contains(OperConstants.DEVICE_ANDROID)) {
+            device = OperConstants.DEVICE_ANDROID;
+        } else if (ua.contains(OperConstants.DEVICE_WINDOWS)) {
+            device = OperConstants.DEVICE_WINDOWS;
         } else if (ua.contains("Macintosh")) {
-            device = "Mac";
+            device = OperConstants.DEVICE_MAC;
+        } else if (ua.contains(OperConstants.DEVICE_LINUX)) {
+            device = OperConstants.DEVICE_LINUX;
         } else {
-            device = "Browser";
+            device = OperConstants.DEVICE_GENERIC;
         }
-        return device + " · " + ip;
+        return device + OperConstants.CLIENT_SEPARATOR + ip;
     }
 
     private static File resolveUniqueFile(File dir, String filename) {
@@ -492,15 +616,15 @@ public final class OperHttpServer {
     }
 
     private static void sendText(OutputStream out, int status, String text) throws IOException {
-        sendBytes(out, status, "text/plain; charset=utf-8", text.getBytes(StandardCharsets.UTF_8));
+        sendBytes(out, status, OperConstants.CONTENT_TYPE_TEXT, text.getBytes(StandardCharsets.UTF_8));
     }
 
     private static void sendJson(OutputStream out, int status, String json) throws IOException {
-        sendBytes(out, status, "application/json; charset=utf-8", json.getBytes(StandardCharsets.UTF_8));
+        sendBytes(out, status, OperConstants.CONTENT_TYPE_JSON, json.getBytes(StandardCharsets.UTF_8));
     }
 
     private static void sendBytes(OutputStream out, int status, String contentType, byte[] body) throws IOException {
-        String statusText = status == 200 ? "OK" : status == 400 ? "Bad Request" : status == 404 ? "Not Found" : "Error";
+        String statusText = status == 200 ? "OK" : status == 400 ? "Bad Request" : status == 401 ? "Unauthorized" : status == 404 ? "Not Found" : "Error";
         String headers = "HTTP/1.1 " + status + " " + statusText + "\r\n"
                 + "Content-Type: " + contentType + "\r\n"
                 + "Content-Length: " + body.length + "\r\n"
