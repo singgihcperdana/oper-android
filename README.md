@@ -1,6 +1,6 @@
-# Oper - LAN File Transfer (Android)
+# Oper - Local File Sharing (Android)
 
-An offline-first **Android Host** application for **Oper - LAN File Transfer**, built with Pure Java Native Android (no WebView or Flutter) and a custom `ServerSocket` HTTP/1.1 server.
+An offline-first **Android Host** application for **Oper - Local File Sharing**, built with Pure Java Native Android (no WebView or Flutter) and a custom `ServerSocket` HTTP/1.1 server.
 
 ## Features
 - **Auto-Start on Launch:** Automatically starts the local HTTP server when the app opens, backed by a **Foreground Service** (`OperForegroundService`) and `WifiLock` with a persistent notification (**Open** / **Stop** actions).
